@@ -6,7 +6,7 @@ import { Form } from './form'
 import { View } from './view'
 import { ReservationDetails } from './reservation-details'
 import { cn } from '../utils/cn'
-import { useUserQuery } from '../hooks/use-user'
+import { useUser, useUserQuery } from '../hooks/use-user'
 import { useBookingsQuery, useBookings } from '../hooks/use-booking'
 import { SportName, sportToDisplay } from '@/utils/enums/sport'
 import { FiLoader } from 'react-icons/fi'
@@ -70,14 +70,17 @@ export function Court({ isField, isQuadra5 }: CourtProps) {
   const [selectedBookingVisible, setSelectedBookingVisible] = useState(false)
   const [selectedTime, setSelectedTime] = useState<number | null>(null)
   const [availableCourts, setAvailableCourts] = useState<number[]>([])
+  const { user } = useUser()
   const { data } = useUserQuery()
-  const isAuth = Boolean(data)
+  // Contexto (setado no login) — não só o cache do react-query, que pode ficar null pós-login
+  const sessionUser = user ?? data ?? null
+  const isAuth = Boolean(sessionUser)
 
   useEffect(() => {
-    if (data?.userId) {
-      localStorage.setItem('user_id', data.userId.toString())
+    if (sessionUser?.userId) {
+      localStorage.setItem('user_id', sessionUser.userId.toString())
     }
-  }, [data?.userId])
+  }, [sessionUser?.userId])
 
   useEffect(() => {
     localStorage.setItem('end_date', endOfTheWeek().toString())
@@ -489,7 +492,7 @@ export function Court({ isField, isQuadra5 }: CourtProps) {
             </p>
           </div>
           <div className="bottom-0 right-0 p-2 md:absolute md:p-8">
-            {(isAuth || data?.role === 'ADMIN') && (
+            {(isAuth || sessionUser?.role === 'ADMIN') && (
               <Button onClick={handleOpeMyBookings} className="h-12 w-52 p-1">
                 Minhas Reservas
               </Button>

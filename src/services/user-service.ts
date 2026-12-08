@@ -45,12 +45,15 @@ export function persistSession(session: AuthSession) {
   if (session.user.userId) {
     localStorage.setItem('user_id', session.user.userId)
   }
+  // Sinaliza pra useUserQuery re-hidratar (evita cache null pós-login)
+  window.dispatchEvent(new Event('auth-session-changed'))
 }
 
 export function clearSession() {
   localStorage.removeItem('accessToken')
   localStorage.removeItem(USER_STORAGE_KEY)
   localStorage.removeItem('user_id')
+  window.dispatchEvent(new Event('auth-session-changed'))
 }
 
 export function readStoredUser(): User | null {

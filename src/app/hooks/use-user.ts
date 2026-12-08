@@ -1,7 +1,7 @@
-import { useContext } from 'react'
+import { useContext, useEffect } from 'react'
 import { UserContext } from '../contexts/user-context'
 import { readStoredUser } from '@/services/user-service'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { User } from '@/app/types/user'
 import { decodeJwtPayload } from '@/utils/jwt'
 
@@ -27,12 +27,23 @@ function isAccessExpired(accessToken: string): boolean {
 /** Hidrata o user do localStorage (preenchido por /login ou /refresh). Sem auth-user. */
 export const useUserQuery = () => {
   const context = useContext(UserContext)
+  const queryClient = useQueryClient()
 
   if (!context) {
     throw new Error('useUser must be used within a UserProvider')
   }
 
-  const { setUser } = context
+  const { user: contextUser, setUser } = context
+
+  useEffect(() => {
+    const onSessionChanged = () => {
+      void queryClient.invalidateQueries({ queryKey: ['user'] })
+    }
+    window.addEventListener('auth-session-changed', onSessionChanged)
+    return () => {
+      window.removeEventListener('auth-session-changed', onSessionChanged)
+    }
+  }, [queryClient])
 
   return useQuery({
     queryKey: ['user'],
@@ -54,6 +65,8 @@ export const useUserQuery = () => {
       }
       return user
     },
+    // Se o contexto já tem user (login acabou de setar), não fica preso no null cacheado
+    initialData: () => contextUser ?? readStoredUser() ?? undefined,
     retry: false,
     staleTime: 1000 * 60 * 5
   })
