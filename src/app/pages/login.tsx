@@ -55,7 +55,7 @@ export function Login() {
 
   /**
    * 1) Tenta /refresh (cookie HttpOnly) — sem pedir senha de novo.
-   * 2) Se falhar / não houver cookie → Microsoft → /login.
+   * 2) 400/401 do /refresh = cookie ausente/inválido → Microsoft → /login.
    */
   const handleLogin = async () => {
     if (isSigningIn) return
@@ -66,8 +66,12 @@ export function Login() {
         setUser(user)
         goHome(user.role)
         return
-      } catch {
-        // Sem refresh válido: cai no fluxo Microsoft
+      } catch (refreshError) {
+        const status = (refreshError as AxiosError)?.response?.status
+        // Esperado sem cookie / TTL estourado (back responde 400)
+        if (status !== 400 && status !== 401) {
+          console.warn('[LOGIN] /refresh falhou, indo pro Microsoft:', refreshError)
+        }
       }
 
       await loginWithMicrosoft()

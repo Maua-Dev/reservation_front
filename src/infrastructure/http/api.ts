@@ -34,17 +34,30 @@ function attachAuthHeader(config: InternalAxiosRequestConfig) {
   return config
 }
 
+function isAuthFailureStatus(status: number | undefined) {
+  // Back devolve 400 no /refresh (cookie inválido/ausente) e pode usar 400/401 no access
+  return status === 400 || status === 401
+}
+
 async function handleUnauthorized(error: AxiosError) {
   const config = error.config as RetriableConfig | undefined
   const status = error.response?.status
+  const url = config?.url ?? ''
 
-  if (!config || status !== 401 || config._retry) {
+  // /refresh e /login: propaga o erro (login trata 400 do refresh como "ir pro Microsoft")
+  if (url.includes('refresh') || url.includes('login')) {
     return Promise.reject(error)
   }
 
-  // Não tenta refresh em cima do próprio /refresh ou /login
-  const url = config.url ?? ''
-  if (url.includes('refresh') || url.includes('login')) {
+  if (!config || !isAuthFailureStatus(status) || config._retry) {
+    return Promise.reject(error)
+  }
+
+  // Só tenta renovar se a request ia autenticada (evita 400 de validação sem Bearer)
+  const hadBearer = Boolean(
+    config.headers?.Authorization || localStorage.getItem('accessToken')
+  )
+  if (!hadBearer) {
     return Promise.reject(error)
   }
 
