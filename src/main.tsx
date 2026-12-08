@@ -15,21 +15,22 @@ const queryClient = new QueryClient()
 // O redirectUri do MSAL é '/', então a janela de popup do login volta para a
 // raiz do app. Sem esse guard ela carregava o app inteiro (roteador, queries,
 // tudo) só pra ser fechada logo em seguida — era isso que travava o login.
-// A resposta do Azure é lida pelo `window.opener`, o popup não precisa de JS.
 if (!BrowserUtils.isInPopup()) {
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <UserProvider>
-          <BookingsProvider>
-            <AlertsProvider>
-              <MsalProvider instance={msalInstance}>
-                <App />
-              </MsalProvider>
-            </AlertsProvider>
-          </BookingsProvider>
-        </UserProvider>
-      </QueryClientProvider>
-    </React.StrictMode>
-  )
+  msalInstance.initialize().then(() => {
+    ReactDOM.createRoot(document.getElementById('root')!).render(
+      <React.StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <UserProvider>
+            <BookingsProvider>
+              <AlertsProvider>
+                <MsalProvider instance={msalInstance}>
+                  <App />
+                </MsalProvider>
+              </AlertsProvider>
+            </BookingsProvider>
+          </UserProvider>
+        </QueryClientProvider>
+      </React.StrictMode>
+    )
+  })
 }

@@ -13,6 +13,7 @@ import { ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
 import RulesWarnings from './pages/rules-warnings'
 import Terms from './pages/terms-of-use'
+import { MsalRedirectHandler } from './components/msal-redirect-handler'
 // import { ActivityReserve } from './pages/activity-reserve'
 
 export function App() {
@@ -20,6 +21,7 @@ export function App() {
     <>
       <Router>
         <MsalProvider instance={msalInstance}>
+          <MsalRedirectHandler />
           <ToastContainer
             position="top-right"
             autoClose={3000}

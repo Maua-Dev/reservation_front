@@ -35,27 +35,10 @@ export function Login() {
     setIsSigningIn(false)
   }
 
-  /** Microsoft → id_token → POST /login (Set-Cookie refresh). */
-  const loginWithMicrosoft = async () => {
-    const { account } = await instance.loginPopup(loginRequest)
-    instance.setActiveAccount(account)
-
-    const { idToken } = await instance.acquireTokenSilent({
-      ...loginRequest,
-      account
-    })
-    if (!idToken) {
-      throw new Error('MSAL não retornou id_token')
-    }
-
-    const { user } = await UserService.login(idToken)
-    setUser(user)
-    goHome(user.role)
-  }
-
   /**
-   * 1) Tenta /refresh (cookie HttpOnly) — sem pedir senha de novo.
-   * 2) 400/401 do /refresh = cookie ausente/inválido → Microsoft → /login.
+   * 1) Tenta /refresh (cookie HttpOnly).
+   * 2) 400/401 = sem refresh → loginRedirect.
+   *    (loginPopup após await do /refresh é bloqueado — perde o gesto do clique)
    */
   const handleLogin = async () => {
     if (isSigningIn) return
@@ -68,13 +51,12 @@ export function Login() {
         return
       } catch (refreshError) {
         const status = (refreshError as AxiosError)?.response?.status
-        // Esperado sem cookie / TTL estourado (back responde 400)
         if (status !== 400 && status !== 401) {
           console.warn('[LOGIN] /refresh falhou, indo pro Microsoft:', refreshError)
         }
       }
 
-      await loginWithMicrosoft()
+      await instance.loginRedirect(loginRequest)
     } catch (error) {
       handleLoginError(error, 'Login error')
     }
