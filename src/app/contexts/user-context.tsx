@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useState } from 'react'
-import { User } from '../hooks/use-user'
+import { User } from '@/app/types/user'
 
 type UserContextType = {
   user: User | null

@@ -1,18 +1,11 @@
 import { useContext } from 'react'
 import { UserContext } from '../contexts/user-context'
-import { useIsAuthenticated } from '@azure/msal-react'
-import { UserService } from '@/services/user-service'
+import { readStoredUser } from '@/services/user-service'
 import { useQuery } from '@tanstack/react-query'
-import { toast } from 'react-toastify'
+import type { User } from '@/app/types/user'
+import { decodeJwtPayload } from '@/utils/jwt'
 
-export interface User {
-  userId: string
-  name: string
-  ra: string
-  email: string
-  role: string
-  confirmUser: boolean
-}
+export type { User }
 
 export const useUser = () => {
   const context = useContext(UserContext)
@@ -24,9 +17,16 @@ export const useUser = () => {
   return context
 }
 
+function isAccessExpired(accessToken: string): boolean {
+  const payload = decodeJwtPayload(accessToken)
+  const exp = payload?.exp
+  if (typeof exp !== 'number') return false
+  return exp * 1000 <= Date.now()
+}
+
+/** Hidrata o user do localStorage (preenchido por /login ou /refresh). Sem auth-user. */
 export const useUserQuery = () => {
   const context = useContext(UserContext)
-  const isAuth = useIsAuthenticated()
 
   if (!context) {
     throw new Error('useUser must be used within a UserProvider')
@@ -37,20 +37,24 @@ export const useUserQuery = () => {
   return useQuery({
     queryKey: ['user'],
     queryFn: async () => {
-      try {
-        const user = await UserService.getUser()
-        localStorage.setItem('user_id', user.userId)
-        setUser(user)
-        return user
-      } catch (error) {
-        if (isAuth) {
-          toast.error('Error fetching user')
-        }
-        console.error('Error fetching user:', error)
+      const accessToken = localStorage.getItem('accessToken')
+      // Access inválido/ausente → UI deslogada; mantém user no storage pro /refresh reaproveitar o name
+      if (!accessToken || isAccessExpired(accessToken)) {
+        localStorage.removeItem('accessToken')
+        setUser(null)
         return null
       }
+
+      const user = readStoredUser()
+      if (user) {
+        setUser(user)
+        if (user.userId) {
+          localStorage.setItem('user_id', user.userId)
+        }
+      }
+      return user
     },
-    retry: 2,
+    retry: false,
     staleTime: 1000 * 60 * 5
   })
 }

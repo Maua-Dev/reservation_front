@@ -2,49 +2,25 @@ import logobranca from '../assets/logobranca.png'
 import baixados from '../assets/baixados.jpg'
 import { Button } from '../components/button'
 
-import { useIsAuthenticated, useMsal } from '@azure/msal-react'
+import { useMsal } from '@azure/msal-react'
 import { useNavigate } from 'react-router-dom'
 import { loginRequest } from '../auth/auth-config'
 import { useUser } from '../hooks/use-user'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { UserService } from '@/services/user-service'
-import { AccountInfo } from '@azure/msal-browser'
 import { AxiosError } from 'axios'
 import { FiLoader } from 'react-icons/fi'
 import { toast } from 'react-toastify'
 
 export function Login() {
-  const auth = useIsAuthenticated()
   const { instance } = useMsal()
   const navigate = useNavigate()
   const [isSigningIn, setIsSigningIn] = useState(false)
-  // Evita retentar restore em loop: auth MSAL continua true após falha do /login.
-  const [restoreAttempted, setRestoreAttempted] = useState(false)
   const { setUser } = useUser()
 
-  // Troca o id_token Microsoft pelo access_token da API; refresh vem em cookie HttpOnly.
-  const finishLogin = useCallback(
-    async (account: AccountInfo) => {
-      const { idToken } = await instance.acquireTokenSilent({
-        ...loginRequest,
-        account
-      })
-      if (!idToken) {
-        throw new Error('MSAL não retornou id_token')
-      }
-
-      const { accessToken, user } = await UserService.login(idToken)
-      localStorage.setItem('accessToken', accessToken)
-      if (user.userId) {
-        localStorage.setItem('user_id', user.userId)
-      }
-      setUser(user)
-
-      // replace: o botão de voltar não deve trazer de volta pro login
-      navigate(user.role === 'ADMIN' ? '/admin-home' : '/', { replace: true })
-    },
-    [instance, navigate, setUser]
-  )
+  const goHome = (role: string) => {
+    navigate(role === 'ADMIN' ? '/admin-home' : '/', { replace: true })
+  }
 
   const handleLoginError = (error: unknown, context: string) => {
     console.error(`[LOGIN] ${context}:`, error)
@@ -59,28 +35,42 @@ export function Login() {
     setIsSigningIn(false)
   }
 
-  // Já logado e caiu no /login (sessão MSAL): tenta trocar id_token uma vez.
-  useEffect(() => {
-    if (!auth || isSigningIn || restoreAttempted) return
+  /** Microsoft → id_token → POST /login (Set-Cookie refresh). */
+  const loginWithMicrosoft = async () => {
+    const { account } = await instance.loginPopup(loginRequest)
+    instance.setActiveAccount(account)
 
-    const account = instance.getActiveAccount() ?? instance.getAllAccounts()[0]
-    if (!account) return
-
-    setIsSigningIn(true)
-    setRestoreAttempted(true)
-    finishLogin(account).catch((error) => {
-      handleLoginError(error, 'Erro ao restaurar a sessão')
+    const { idToken } = await instance.acquireTokenSilent({
+      ...loginRequest,
+      account
     })
-  }, [auth, isSigningIn, restoreAttempted, instance, finishLogin])
+    if (!idToken) {
+      throw new Error('MSAL não retornou id_token')
+    }
 
+    const { user } = await UserService.login(idToken)
+    setUser(user)
+    goHome(user.role)
+  }
+
+  /**
+   * 1) Tenta /refresh (cookie HttpOnly) — sem pedir senha de novo.
+   * 2) Se falhar / não houver cookie → Microsoft → /login.
+   */
   const handleLogin = async () => {
     if (isSigningIn) return
     setIsSigningIn(true)
-    setRestoreAttempted(true)
     try {
-      const { account } = await instance.loginPopup(loginRequest)
-      instance.setActiveAccount(account)
-      await finishLogin(account)
+      try {
+        const { user } = await UserService.refresh()
+        setUser(user)
+        goHome(user.role)
+        return
+      } catch {
+        // Sem refresh válido: cai no fluxo Microsoft
+      }
+
+      await loginWithMicrosoft()
     } catch (error) {
       handleLoginError(error, 'Login error')
     }

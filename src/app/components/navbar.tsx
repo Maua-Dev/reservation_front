@@ -8,12 +8,13 @@ import { FaCalendarAlt } from 'react-icons/fa'
 import { BiLoaderAlt, BiWorld } from 'react-icons/bi'
 import { FaUserCircle } from 'react-icons/fa'
 import { IoClose } from 'react-icons/io5'
-import { useIsAuthenticated, useMsal } from '@azure/msal-react'
+import { useMsal } from '@azure/msal-react'
 import { CiLogout } from 'react-icons/ci'
 import { useNavigate } from 'react-router-dom'
 import { TbAlertSquareFilled } from 'react-icons/tb'
 import { IoIosPaper } from 'react-icons/io'
 import { useUser, useUserQuery } from '../hooks/use-user'
+import { clearSession } from '@/services/user-service'
 
 export function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -22,13 +23,14 @@ export function Navbar() {
 
   useUserQuery()
   const { instance } = useMsal()
-  const auth = useIsAuthenticated()
-  const { user } = useUser()
+  const { user, setUser } = useUser()
+  // Sessão da API (access), não MSAL — /refresh loga sem popup Microsoft
+  const auth = Boolean(user)
   const isLoading = false
 
   const handleLogout = () => {
-    localStorage.removeItem('user_id')
-    localStorage.removeItem('accessToken')
+    clearSession()
+    setUser(null)
     instance.logoutRedirect({ postLogoutRedirectUri: '/' }).catch((error) => {
       console.error('Logout error:', error)
     })

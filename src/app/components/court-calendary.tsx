@@ -8,7 +8,6 @@ import { ReservationDetails } from './reservation-details'
 import { cn } from '../utils/cn'
 import { useUserQuery } from '../hooks/use-user'
 import { useBookingsQuery, useBookings } from '../hooks/use-booking'
-import { useIsAuthenticated } from '@azure/msal-react'
 import { SportName, sportToDisplay } from '@/utils/enums/sport'
 import { FiLoader } from 'react-icons/fi'
 import { toast } from 'react-toastify'
@@ -71,9 +70,8 @@ export function Court({ isField, isQuadra5 }: CourtProps) {
   const [selectedBookingVisible, setSelectedBookingVisible] = useState(false)
   const [selectedTime, setSelectedTime] = useState<number | null>(null)
   const [availableCourts, setAvailableCourts] = useState<number[]>([])
-  const isAuth = useIsAuthenticated()
-
   const { data } = useUserQuery()
+  const isAuth = Boolean(data)
 
   useEffect(() => {
     if (data?.userId) {

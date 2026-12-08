@@ -1,136 +1,90 @@
-// import { CreateUserUseCase } from '@/application/usecase/create-user-usecase'
-// import { GetUserListUseCase } from '../application/usecase/get-user-list-usecase'
-// import { GetUserUseCase } from '../application/usecase/get-user-usecase'
-// import { User } from '../domain/entities/user'
-// import { UserServiceInterface } from '../domain/interfaces/user-service-interface'
-// import { DeleteUserUseCase } from '@/application/usecase/delete-user-usecase'
-
-// export class UserService implements UserServiceInterface {
-//   private getUserListUseCase: GetUserListUseCase
-//   private getUserUseCase: GetUserUseCase
-//   private createUserUseCase: CreateUserUseCase
-//   private deleteUserUseCase: DeleteUserUseCase
-
-//   constructor(
-//     getUserListUseCase: GetUserListUseCase = new GetUserListUseCase(),
-//     getUserUseCase: GetUserUseCase = new GetUserUseCase(),
-//     createUserUseCase: CreateUserUseCase = new CreateUserUseCase(),
-//     deleteUserUseCase: DeleteUserUseCase = new DeleteUserUseCase()
-//   ) {
-//     this.getUserListUseCase = getUserListUseCase
-//     this.getUserUseCase = getUserUseCase
-//     this.createUserUseCase = createUserUseCase
-//     this.deleteUserUseCase = deleteUserUseCase
-//   }
-
-//   async listUsers(): Promise<User[]> {
-//     return await this.getUserListUseCase.execute()
-//   }
-
-//   async getUser(id: number): Promise<User> {
-//     return await this.getUserUseCase.execute(id)
-//   }
-
-//   async createUser(user: User): Promise<User> {
-//     return await this.createUserUseCase.execute(user)
-//   }
-
-//   async deleteUser(id: number): Promise<User> {
-//     return await this.deleteUserUseCase.execute(id)
-//   }
-// }
-
-// export const userService = new UserService()
-
-// import { loginRequest } from '@/app/auth/auth-config'
-import { User } from '@/app/hooks/use-user'
+import { User } from '@/app/types/user'
 import { api } from '@/infrastructure/http/api'
-// import { useMsal } from '@azure/msal-react'
-// import { access } from 'fs'
+import { decodeJwtPayload } from '@/utils/jwt'
 
-export interface UserResponse {
-  user: {
-    user_id: string
-    name: string
-    ra: string
-    email: string
-    role: string
-    confirm_user: boolean
-  }
-  created: boolean
-  message: string
-}
-
-export interface LoginResponse {
+/** Body de POST /login e POST /refresh */
+export interface AuthTokensResponse {
   access_token: string
   user: {
-    user_id?: string
     name: string
-    ra?: string
-    email?: string
     role: string
-    confirm_user?: boolean
   }
+  message?: string
+}
+
+export type AuthSession = {
+  accessToken: string
+  user: User
   message: string
 }
 
-// export const useAccessToken = () => {
-//   const { instance } = useMsal()
+const USER_STORAGE_KEY = 'user'
 
-//   const getAccessToken = async () => {
-//     const accounts = instance.getAllAccounts()
-//     const accessToken = (
-//       await instance.acquireTokenSilent({
-//         ...loginRequest,
-//         account: accounts[0]
-//       })
-//     ).accessToken
-//     return accessToken
-//   }
+function mapAuthResponse(data: AuthTokensResponse): AuthSession {
+  const payload = decodeJwtPayload(data.access_token)
+  const stored = readStoredUser()
 
-//   return { getAccessToken }
-// }
+  return {
+    accessToken: data.access_token,
+    user: {
+      userId: String(payload?.user_id ?? stored?.userId ?? ''),
+      name: data.user.name,
+      ra: stored?.ra ?? '',
+      email: stored?.email ?? '',
+      role: data.user.role || String(payload?.role ?? stored?.role ?? ''),
+      confirmUser: stored?.confirmUser ?? false
+    },
+    message: data.message ?? ''
+  }
+}
+
+/** Persiste access + user no storage local (refresh fica no cookie HttpOnly). */
+export function persistSession(session: AuthSession) {
+  localStorage.setItem('accessToken', session.accessToken)
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(session.user))
+  if (session.user.userId) {
+    localStorage.setItem('user_id', session.user.userId)
+  }
+}
+
+export function clearSession() {
+  localStorage.removeItem('accessToken')
+  localStorage.removeItem(USER_STORAGE_KEY)
+  localStorage.removeItem('user_id')
+}
+
+export function readStoredUser(): User | null {
+  const raw = localStorage.getItem(USER_STORAGE_KEY)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as User
+  } catch {
+    return null
+  }
+}
 
 export const UserService = {
-  login: async (
-    idToken: string
-  ): Promise<{ accessToken: string; user: User; message: string }> => {
-    const response = await api.post<LoginResponse>(
+  /** Troca id_token Microsoft por access da API; Set-Cookie refresh no browser. */
+  login: async (idToken: string): Promise<AuthSession> => {
+    const response = await api.post<AuthTokensResponse>(
       'login',
       { id_token: idToken },
       { withCredentials: true }
     )
-    const data = response.data
-    const u = data.user
-
-    return {
-      accessToken: data.access_token,
-      message: data.message,
-      user: {
-        userId: u.user_id ?? '',
-        name: u.name,
-        ra: u.ra ?? '',
-        email: u.email ?? '',
-        role: u.role,
-        confirmUser: u.confirm_user ?? false
-      }
-    }
+    const session = mapAuthResponse(response.data)
+    persistSession(session)
+    return session
   },
 
-  getUser: async (accessTokenParam?: string): Promise<User> => {
-    const accessToken = localStorage.getItem('accessToken')
-    const response = await api.get<UserResponse>('auth-user', {
-      headers: { Authorization: `Bearer ${accessTokenParam ?? accessToken}` }
-    })
-    const data = response.data
-
-    return {
-      userId: data.user.user_id,
-      name: data.user.name,
-      ra: data.user.ra,
-      email: data.user.email,
-      role: data.user.role,
-      confirmUser: data.user.confirm_user
-    }
+  /** Renova access com o cookie refresh_token (mesmo body do /login). */
+  refresh: async (): Promise<AuthSession> => {
+    const response = await api.post<AuthTokensResponse>(
+      'refresh',
+      {},
+      { withCredentials: true }
+    )
+    const session = mapAuthResponse(response.data)
+    persistSession(session)
+    return session
   }
 }
