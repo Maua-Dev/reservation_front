@@ -2,69 +2,63 @@ import logobranca from '../assets/logobranca.png'
 import baixados from '../assets/baixados.jpg'
 import { Button } from '../components/button'
 
-import { useIsAuthenticated, useMsal } from '@azure/msal-react'
+import { useMsal } from '@azure/msal-react'
 import { useNavigate } from 'react-router-dom'
 import { loginRequest } from '../auth/auth-config'
 import { useUser } from '../hooks/use-user'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { UserService } from '@/services/user-service'
-import { AccountInfo } from '@azure/msal-browser'
+import { AxiosError } from 'axios'
 import { FiLoader } from 'react-icons/fi'
 import { toast } from 'react-toastify'
 
 export function Login() {
-  const auth = useIsAuthenticated()
   const { instance } = useMsal()
   const navigate = useNavigate()
   const [isSigningIn, setIsSigningIn] = useState(false)
   const { setUser } = useUser()
 
-  // Busca o token e o usuário e já manda pra home certa. Antes isso era uma
-  // corrente de dois useEffect (auth -> token -> user -> navigate), e cada elo
-  // custava um render a mais parado na tela de login.
-  const finishLogin = useCallback(
-    async (account: AccountInfo) => {
-      const { accessToken } = await instance.acquireTokenSilent({
-        ...loginRequest,
-        account
-      })
-      localStorage.setItem('accessToken', accessToken)
+  const goHome = (role: string) => {
+    navigate(role === 'ADMIN' ? '/admin-home' : '/', { replace: true })
+  }
 
-      const data = await UserService.getUser(accessToken)
-      localStorage.setItem('user_id', data.userId)
-      setUser(data)
+  const handleLoginError = (error: unknown, context: string) => {
+    console.error(`[LOGIN] ${context}:`, error)
+    const status = (error as AxiosError)?.response?.status
+    if (status === 400) {
+      toast.error('Token inválido. Tente entrar novamente.')
+    } else if (status === 404) {
+      toast.error('Usuário não encontrado.')
+    } else {
+      toast.error('Não foi possível entrar. Tente novamente.')
+    }
+    setIsSigningIn(false)
+  }
 
-      // replace: o botão de voltar não deve trazer de volta pro login
-      navigate(data?.role === 'ADMIN' ? '/admin-home' : '/', { replace: true })
-    },
-    [instance, navigate, setUser]
-  )
-
-  // Já logado e caiu no /login (sessão do localStorage, link direto): redireciona.
-  useEffect(() => {
-    if (!auth || isSigningIn) return
-
-    const account = instance.getActiveAccount() ?? instance.getAllAccounts()[0]
-    if (!account) return
-
-    setIsSigningIn(true)
-    finishLogin(account).catch((error) => {
-      console.error('[LOGIN] Erro ao restaurar a sessão:', error)
-      setIsSigningIn(false)
-    })
-  }, [auth, isSigningIn, instance, finishLogin])
-
+  /**
+   * 1) Tenta /refresh (cookie HttpOnly).
+   * 2) 400/401 = sem refresh → loginRedirect.
+   *    (loginPopup após await do /refresh é bloqueado — perde o gesto do clique)
+   */
   const handleLogin = async () => {
     if (isSigningIn) return
     setIsSigningIn(true)
     try {
-      const { account } = await instance.loginPopup(loginRequest)
-      instance.setActiveAccount(account)
-      await finishLogin(account)
+      try {
+        const { user } = await UserService.refresh()
+        setUser(user)
+        goHome(user.role)
+        return
+      } catch (refreshError) {
+        const status = (refreshError as AxiosError)?.response?.status
+        if (status !== 400 && status !== 401) {
+          console.warn('[LOGIN] /refresh falhou, indo pro Microsoft:', refreshError)
+        }
+      }
+
+      await instance.loginRedirect(loginRequest)
     } catch (error) {
-      console.error('Login error:', error)
-      toast.error('Não foi possível entrar. Tente novamente.')
-      setIsSigningIn(false)
+      handleLoginError(error, 'Login error')
     }
   }
 

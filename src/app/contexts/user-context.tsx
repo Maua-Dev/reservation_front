@@ -1,5 +1,7 @@
 import { createContext, ReactNode, useState } from 'react'
-import { User } from '../hooks/use-user'
+import { User } from '@/app/types/user'
+import { readStoredUser } from '@/services/user-service'
+import { isAccessExpired } from '@/utils/jwt'
 
 type UserContextType = {
   user: User | null
@@ -8,8 +10,17 @@ type UserContextType = {
 
 export const UserContext = createContext<UserContextType | undefined>(undefined)
 
+function readSessionUser(): User | null {
+  const accessToken = localStorage.getItem('accessToken')
+  if (!accessToken || isAccessExpired(accessToken)) {
+    return null
+  }
+  return readStoredUser()
+}
+
 export const UserProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null)
+  // Reidrata do localStorage no primeiro render — sem isso o reload “desloga” a UI
+  const [user, setUser] = useState<User | null>(() => readSessionUser())
 
   return (
     <UserContext.Provider value={{ user, setUser }}>

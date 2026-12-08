@@ -6,9 +6,8 @@ import { Form } from './form'
 import { View } from './view'
 import { ReservationDetails } from './reservation-details'
 import { cn } from '../utils/cn'
-import { useUserQuery } from '../hooks/use-user'
+import { useUser, useUserQuery } from '../hooks/use-user'
 import { useBookingsQuery, useBookings } from '../hooks/use-booking'
-import { useIsAuthenticated, useMsal } from '@azure/msal-react'
 import { SportName, sportToDisplay } from '@/utils/enums/sport'
 import { FiLoader } from 'react-icons/fi'
 import { toast } from 'react-toastify'
@@ -71,18 +70,19 @@ export function Court({ isField, isQuadra5 }: CourtProps) {
   const [selectedBookingVisible, setSelectedBookingVisible] = useState(false)
   const [selectedTime, setSelectedTime] = useState<number | null>(null)
   const [availableCourts, setAvailableCourts] = useState<number[]>([])
-  const isAuth = useIsAuthenticated()
-
+  const { user } = useUser()
   const { data } = useUserQuery()
+  // Contexto (setado no login) — não só o cache do react-query, que pode ficar null pós-login
+  const sessionUser = user ?? data ?? null
+  const isAuth = Boolean(sessionUser)
 
   useEffect(() => {
-    if (data?.userId) {
-      localStorage.setItem('user_id', data.userId.toString())
+    if (sessionUser?.userId) {
+      localStorage.setItem('user_id', sessionUser.userId.toString())
     }
-  }, [data?.userId])
+  }, [sessionUser?.userId])
 
   useEffect(() => {
-    fetchAccessToken()
     localStorage.setItem('end_date', endOfTheWeek().toString())
     localStorage.setItem('start_date', startOfTheWeek().toString())
   }, [])
@@ -116,21 +116,6 @@ export function Court({ isField, isQuadra5 }: CourtProps) {
     'Bola de handebol',
     'Bola de futsal'
   ]
-
-  const { instance } = useMsal()
-
-  const fetchAccessToken = async () => {
-    const accounts = instance.getAllAccounts()
-    if (accounts.length === 0) return
-    const accessToken = (
-      await instance.acquireTokenSilent({
-        scopes: ['User.Read'],
-        account: accounts[0]
-      })
-    ).accessToken
-    localStorage.setItem('accessToken', accessToken)
-    return accessToken
-  }
 
   const startOfTheWeek = () => {
     const now = new Date()
@@ -507,7 +492,7 @@ export function Court({ isField, isQuadra5 }: CourtProps) {
             </p>
           </div>
           <div className="bottom-0 right-0 p-2 md:absolute md:p-8">
-            {(isAuth || data?.role === 'ADMIN') && (
+            {(isAuth || sessionUser?.role === 'ADMIN') && (
               <Button onClick={handleOpeMyBookings} className="h-12 w-52 p-1">
                 Minhas Reservas
               </Button>

@@ -1,18 +1,11 @@
-import { useContext } from 'react'
+import { useContext, useEffect } from 'react'
 import { UserContext } from '../contexts/user-context'
-import { useIsAuthenticated } from '@azure/msal-react'
-import { UserService } from '@/services/user-service'
-import { useQuery } from '@tanstack/react-query'
-import { toast } from 'react-toastify'
+import { readStoredUser } from '@/services/user-service'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { User } from '@/app/types/user'
+import { isAccessExpired } from '@/utils/jwt'
 
-export interface User {
-  userId: string
-  name: string
-  ra: string
-  email: string
-  role: string
-  confirmUser: boolean
-}
+export type { User }
 
 export const useUser = () => {
   const context = useContext(UserContext)
@@ -24,9 +17,10 @@ export const useUser = () => {
   return context
 }
 
+/** Hidrata / sincroniza o user do localStorage (preenchido por /login ou /refresh). */
 export const useUserQuery = () => {
   const context = useContext(UserContext)
-  const isAuth = useIsAuthenticated()
+  const queryClient = useQueryClient()
 
   if (!context) {
     throw new Error('useUser must be used within a UserProvider')
@@ -34,23 +28,36 @@ export const useUserQuery = () => {
 
   const { setUser } = context
 
+  useEffect(() => {
+    const onSessionChanged = () => {
+      void queryClient.invalidateQueries({ queryKey: ['user'] })
+    }
+    window.addEventListener('auth-session-changed', onSessionChanged)
+    return () => {
+      window.removeEventListener('auth-session-changed', onSessionChanged)
+    }
+  }, [queryClient])
+
   return useQuery({
     queryKey: ['user'],
     queryFn: async () => {
-      try {
-        const user = await UserService.getUser()
-        localStorage.setItem('user_id', user.userId)
-        setUser(user)
-        return user
-      } catch (error) {
-        if (isAuth) {
-          toast.error('Error fetching user')
-        }
-        console.error('Error fetching user:', error)
+      const accessToken = localStorage.getItem('accessToken')
+      if (!accessToken || isAccessExpired(accessToken)) {
+        localStorage.removeItem('accessToken')
+        setUser(null)
         return null
       }
+
+      const user = readStoredUser()
+      if (user) {
+        setUser(user)
+        if (user.userId) {
+          localStorage.setItem('user_id', user.userId)
+        }
+      }
+      return user
     },
-    retry: 2,
+    retry: false,
     staleTime: 1000 * 60 * 5
   })
 }
